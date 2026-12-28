@@ -14,7 +14,7 @@ ACS = [
      "反证：注入 I01（删 rubric.md）与 I02（删字段）必须变红。逐对象：brief/data/rubric/reference/wireframes 五类逐个打印字数、条数、字节数。"),
     ("AC2", "参考成品能在干净环境启动运行，与原始需求逐条对应，达可交付水准。",
      "路径一：把包复制到全新临时目录起 http 服务（python3 标准库），Playwright 真开浏览器读 DOM：http=200、外网请求 0（只有 127.0.0.1）、console 报错 0、375px 视口 scrollWidth ≤ 375、可交互 ≤2000ms，再把 brief.md 的功能点逐条真点一遍；路径二：期望值由 data.json 独立算出（如年付价 =(monthly_fen×12×discount_bp+5000)//10000），与页面 DOM 上的 data-price-fen 比对（data.json 与浏览器 DOM 是两条各自独立的依据）。"
-     "压边界：scrollWidth 上限 375、可交互上限 2000ms、年付换算取整 39780 与月价 3900 两个端点、售罄按钮 disabled 必须为 true。"
+     "压边界：scrollWidth 上限 375、可交互上限 2000ms、%(edge)s。"
      "反向对照：非法邮箱必须被阻断（#receipt 仍 hidden）且合法提交必须出现回执号 TR-20260302-0001，否则「一律拒绝」也能让阻断断言全绿。"
      "反证：变异 M01（年付换算翻倍）必须报 V13 红、M03（删邮箱校验）必须报 V16 红。逐对象：%(perobj)s 逐个打印。"),
     ("AC3", "rubric 对视觉、功能、定量结果各有可判定（是/否）的达标条件。",
@@ -36,6 +36,7 @@ ACS = [
 
 FEATS_S = "F01 首屏 CTA 滚到定价、F02 三档套餐按 data.json 渲染、F03 月付/年付整数分换算、F04 FAQ 一次只开一条、F05 表单必填与邮箱校验、F06 回执号 TR-20260302-0001 递增、F07 评价 8 条、F08 375px 无横滚"
 FEATS_H = FEATS_S + "、F09 双语 h1 变英文、F10 URL 状态刷新不丢、F11 键盘焦点顺序"
+FEATS_X = FEATS_H + "、F12 配额对比表 4 行 × 3 档、F13 年付省额徽标、F14 FAQ 关键字搜索"
 FEATS_D = "F01 分类筛选、F02 菜品 24 道渲染、F03 回车搜索、F04 售罄禁点、F05 同菜加购累加、F06 减号、F07 整数分合计与满减、F08 桌号下拉、F09 空车禁提交、F10 订单号 ORD-20260302-0001 递增、F11 订单记录、F12 375px 无横滚"
 
 
@@ -57,11 +58,25 @@ def main():
     src = win or ubu
     d = DIFF_ZH[sp["diff"]]
     sc = SCENE_ZH[sp["scene"]]
-    nf = 11 if (sp["scene"] == "saas" and sp["diff"] == "hard") else (8 if sp["scene"] == "saas" else 12)
-    feats = FEATS_D if sp["scene"] == "dining" else (FEATS_H if sp["diff"] == "hard" else FEATS_S)
+    if sp["scene"] == "dining":
+        nf = 12
+    elif sp["diff"] == "expert":
+        nf = 14
+    elif sp["diff"] == "hard":
+        nf = 11
+    else:
+        nf = 8
+    feats = FEATS_D if sp["scene"] == "dining" else (FEATS_X if sp["diff"] == "expert" else (FEATS_H if sp["diff"] == "hard" else FEATS_S))
     perobj = ("3 档套餐各自的 data-price-fen 与 8 条评价姓名" if sp["scene"] == "saas" else "24 道菜的名称与价格、3 张售罄卡的 disabled")
-    mapping = {"scene": sc, "d": d, "nf": nf, "code": sp["code"], "feats": feats, "perobj": perobj}
+    if sp["scene"] == "saas":
+        p1 = sp["plans"][1]
+        ann1 = (p1[3] * 12 * sp["discount_bp"] + 5000) // 10000
+        edge = "年付换算取整 %d 与月价 %d 两个端点、下架/售罄按钮 disabled 必须为 true" % (ann1, p1[3])
+    else:
+        edge = "满减阈值 %d 分、售罄菜品按钮 disabled 必须为 true" % sp["full_reduction"][0]
+    mapping = {"scene": sc, "d": d, "nf": nf, "code": sp["code"], "feats": feats, "perobj": perobj, "edge": edge}
 
+    n_assert = sum(1 for l in src.splitlines() if l.startswith("[PASS]") or l.startswith("[FAIL]"))
     out = ["# 验收说明（ACCEPTANCE）", "",
            "订单编号：%(pid)s · 题号 #%(code)s · %(sc)s · Visual Coding 网站开发 · %(d)s" % dict(pid=sp["pid"], code=sp["code"], sc=sc, d=d), "",
            "【验收证据（四元组）】", ""]
@@ -72,7 +87,7 @@ def main():
         ls = lines_for(src, ac)
         out.append("%s 原文：%s" % (ac, txt))
         out.append("判定方式：%s —— %s" % (txt, how2))
-        out.append("复核命令：python tools/verify.py    # 35 条断言，逐条 [ACn] 锚点")
+        out.append("复核命令：python tools/verify.py    # %d 条断言，逐条 [ACn] 锚点" % n_assert)
         out.append("实际输出原文：")
         if ls:
             out.extend(ls)
@@ -94,7 +109,7 @@ def main():
     mx = ["# 验证矩阵（AC → 断言编号 → 硬阈值 → 复核命令）", "",
           "| AC | 断言编号 | 硬阈值 | 复核命令 |", "|---|---|---|---|",
           "| AC1 | V01 V02 V03 V04 V05 V35 | brief ≥800 字；data schema 完整；rubric 24 行；reference 非空；PNG ≥5KB；文本文件纯 LF | python tools/verify.py |",
-          "| AC2 | V06 V07 V08 V09 V10 V11-V21 | http=200；外网 0；console 0；scrollWidth≤375；可交互≤2000ms；功能点逐条 | python tools/verify.py |",
+          "| AC2 | V06 V07 V08 V09 V10 V11-V21%s | http=200；外网 0；console 0；scrollWidth≤375；可交互≤2000ms；功能点逐条 | python tools/verify.py |" % (" V36 V37 V38" if sp["diff"] == "expert" else ""),
           "| AC3 | V22 V23 V24 V25 V26 V27 V28 | 24 行×5 列；6/12/6；阈值含数字；是/否；另一正则同数 | python tools/verify.py |",
           "| AC4 | V29 V30 V31 V32 | 4 素材全列；含训练+改写；sha256 逐位；外部链接 0 | python tools/verify.py |",
           "| AC5 | V33 V34 | code/scene/type/24；与相邻单关键词交集=0 | python tools/verify.py |",
